@@ -17,21 +17,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Cari root proyek Gradle
-        id: locate
+      - name: Ekstrak zip proyek (jika belum diekstrak)
         shell: bash
         run: |
-          echo "Isi root repo:"
-          ls -la "$GITHUB_WORKSPACE"
-          f=$(find "$GITHUB_WORKSPACE" -name settings.gradle.kts \
-                -not -path "*/build/*" -not -path "*/.git/*" | head -n 1)
-          if [ -z "$f" ]; then
-            echo "::error::settings.gradle.kts tidak ditemukan di repo. Ekstrak zip dan commit file-nya."
-            exit 1
+          if [ ! -f "$GITHUB_WORKSPACE/settings.gradle.kts" ]; then
+            zip_file=$(find "$GITHUB_WORKSPACE" -maxdepth 2 -name "*.zip" \
+                         -not -path "*/.git/*" | head -n 1)
+            if [ -z "$zip_file" ]; then
+              echo "::error::Tidak ada settings.gradle.kts maupun file zip proyek di repo."
+              exit 1
+            fi
+            echo "Mengekstrak: $zip_file"
+            unzip -q -o "$zip_file" -d "$GITHUB_WORKSPACE"
           fi
-          dir=$(dirname "$f")
-          echo "dir=$dir" >> "$GITHUB_OUTPUT"
-          echo "Proyek Gradle ditemukan di: $dir"
+          test -f "$GITHUB_WORKSPACE/settings.gradle.kts" || {
+            echo "::error::settings.gradle.kts tetap tidak ditemukan setelah ekstrak."
+            ls -la "$GITHUB_WORKSPACE"
+            exit 1
+          }
+          echo "Root proyek Gradle: $GITHUB_WORKSPACE"
+          ls -la "$GITHUB_WORKSPACE"
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -45,14 +50,13 @@ jobs:
           gradle-version: "8.9"
 
       - name: Build debug APK
-        working-directory: ${{ steps.locate.outputs.dir }}
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: wa-notification-reader-debug
-          path: ${{ steps.locate.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload build reports (jika gagal)
@@ -60,6 +64,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-reports
-          path: |
-            ${{ steps.locate.outputs.dir }}/app/build/reports/
+          path: app/build/reports/
           if-no-files-found: ignore
