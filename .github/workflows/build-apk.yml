@@ -17,6 +17,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Cari root proyek Gradle
+        id: locate
+        shell: bash
+        run: |
+          echo "Isi root repo:"
+          ls -la "$GITHUB_WORKSPACE"
+          f=$(find "$GITHUB_WORKSPACE" -name settings.gradle.kts \
+                -not -path "*/build/*" -not -path "*/.git/*" | head -n 1)
+          if [ -z "$f" ]; then
+            echo "::error::settings.gradle.kts tidak ditemukan di repo. Ekstrak zip dan commit file-nya."
+            exit 1
+          fi
+          dir=$(dirname "$f")
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "Proyek Gradle ditemukan di: $dir"
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
@@ -29,13 +45,14 @@ jobs:
           gradle-version: "8.9"
 
       - name: Build debug APK
+        working-directory: ${{ steps.locate.outputs.dir }}
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: wa-notification-reader-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.locate.outputs.dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload build reports (jika gagal)
@@ -44,6 +61,5 @@ jobs:
         with:
           name: build-reports
           path: |
-            app/build/reports/
-            app/build/outputs/logs/
+            ${{ steps.locate.outputs.dir }}/app/build/reports/
           if-no-files-found: ignore
